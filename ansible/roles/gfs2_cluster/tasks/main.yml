@@ -1,0 +1,68 @@
+- name: Установка пакетов iSCSI, LVM2 и GFS2
+  apt:
+    name:
+      - open-iscsi
+      - lvm2
+      - gfs2-utils
+      - linux-modules-extra-{{ ansible_kernel }}
+    state: present
+    update_cache: yes
+
+- name: Включение и запуск iSCSI инициатора
+  service:
+    name: open-iscsi
+    state: started
+    enabled: yes
+
+- name: Обнаружение iSCSI таргета
+  command: iscsiadm -m discovery -t st -p {{ iscsi_target_ip }}
+  changed_when: false
+
+- name: Подключение к iSCSI таргету (login)
+  command: iscsiadm -m node -T {{ iscsi_iqn }} -p {{ iscsi_target_ip }} --login
+  register: iscsi_login
+  failed_when: iscsi_login.rc != 0 and 'already exists' not in iscsi_login.stderr
+  changed_when: iscsi_login.rc == 0
+
+- name: Настройка автоматического подключения iSCSI при загрузке
+  command: iscsiadm -m node -T {{ iscsi_iqn }} -p {{ iscsi_target_ip }} --op update -n node.startup -v automatic
+
+- name: Ожидание появления блочного устройства /dev/sda (5 сек)
+  pause:
+    seconds: 5
+
+- name: Загрузка модуля ядра gfs2
+  modprobe:
+    name: gfs2
+    state: present
+
+- name: Создание томов LVM на общем iSCSI-диске (с 1-го узла)
+  shell: |
+    pvcreate -y /dev/sda
+    vgcreate {{ vg_name }} /dev/sda
+    lvcreate -y -L 9G -n {{ lv_name }} {{ vg_name }}
+  when: inventory_hostname == 'gfs2-node-1'
+  run_once: true
+
+- name: Обновление списка томов LVM на остальных узлах
+  command: vgchange -ay {{ vg_name }}
+  when: inventory_hostname != 'gfs2-node-1'
+
+- name: Форматирование тома в файловую систему GFS2 (3 журнала)
+  command: mkfs.gfs2 -O -p lock_nolock -j 3 /dev/{{ vg_name }}/{{ lv_name }}
+  when: inventory_hostname == 'gfs2-node-1'
+  run_once: true
+
+- name: Создание точки монтирования {{ mount_point }}
+  file:
+    path: "{{ mount_point }}"
+    state: directory
+    mode: '0777'
+
+- name: Монтирование GFS2 на всех 3 узлах
+  mount:
+    path: "{{ mount_point }}"
+    src: "/dev/{{ vg_name }}/{{ lv_name }}"
+    fstype: gfs2
+    opts: "_netdev,noatime"
+    state: mounted

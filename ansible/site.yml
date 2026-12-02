@@ -1,0 +1,12 @@
+---
+- name: Настройка iSCSI Target сервера для предоставления общего диска
+  hosts: iscsi
+  become: yes
+  roles:
+    - iscsi_target
+
+- name: Настройка общей файловой системы GFS2 на 3 узлах
+  hosts: gfs2_nodes
+  become: yes
+  roles:
+    - gfs2_cluster

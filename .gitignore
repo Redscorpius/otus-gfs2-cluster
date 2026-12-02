@@ -1,0 +1,11 @@
+# Исключения для  Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+*.tfvars
+terraform-sa/
+
+# Исключения для Ansible
+ansible/inventory.ini
+*.retry

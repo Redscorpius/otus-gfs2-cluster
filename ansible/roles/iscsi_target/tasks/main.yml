@@ -1,0 +1,21 @@
+- name: Установка пакета targetcli-fb для настройки iSCSI Target (LIO)
+  apt:
+    name: targetcli-fb
+    state: present
+    update_cache: yes
+
+- name: Включение и запуск службы rtslib-fb-targetctl
+  service:
+    name: rtslib-fb-targetctl
+    state: started
+    enabled: yes
+
+- name: Настройка iSCSI Target, backstore и прав доступа через targetcli
+  shell: |
+    targetcli /backstores/block create name=gfs2_disk dev={{ iscsi_device }}
+    targetcli /iscsi create {{ iscsi_iqn }}
+    targetcli /iscsi/{{ iscsi_iqn }}/tpg1/luns create /backstores/block/gfs2_disk
+    targetcli /iscsi/{{ iscsi_iqn }}/tpg1/set attribute authentication=0 generate_node_acls=1 demo_mode_write_protect=0
+    targetcli saveconfig
+  args:
+    creates: /etc/rtslib-fb-target/saveconfig.json

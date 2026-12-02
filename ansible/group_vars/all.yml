@@ -1,0 +1,10 @@
+iscsi_target_ip: "192.168.10.10"
+iscsi_iqn: "iqn.2026-12.ru.otus:gfs2.target1"
+iscsi_device: "/dev/disk/by-id/virtio-iscsi-data"
+
+cluster_name: "gfs2_cluster"
+hacluster_password: "Otus123!"
+
+vg_name: "vg_gfs2"
+lv_name: "lv_gfs2"
+mount_point: "/mnt/gfs2"
