@@ -9,18 +9,18 @@
 1. В **Yandex Cloud** создано облако с каталогом `Default` и сервисный аккаунт `terraform` с правами доступа.
   
 2. Настроено подключение к облаку через консоль и утилиту `yc` CLI:
-   
+   ```
    PS A:\OTUS\Terraform\terraform> yc config list
    subject-id: ajep6lgs4m5fim******
    username: user@yandex.ru
    cloud-id: b1gknc5js41jvi******
    folder-id: b1gjcfqd68s2e6******
    compute-default-zone: ru-central1-a
-   
+   ```
 3. На локальный ПК скачан и установлен пакет **Terraform v1.16.5**:
    
 4. Настроено зеркало провайдеров Yandex Cloud в файле `%APPDATA%\terraform.rc` в каталоге пользователя:
-   
+   ```
    provider_installation {
      network_mirror {
        url     = "https://yandexcloud.net"
@@ -30,34 +30,35 @@
        exclude = ["registry.terraform.io/*/*"]
      }
    }
-   
+   ```
 ## 2. Создание инфраструктуры с Terraform:
 1. Добавление провайдера и настроек сервисного аккаунта в `main.tf`:
 2. Для сервисного аккаунта создан авторизованный ключ (`terraform_key.json`), а для доступа к ВМ сгенерирована пара SSH-ключей (`terraform_key` и `terraform_key.pub`).
 3. Для безопасности и универсальности конфигурации создан файл **`variables.tf`**, в котором объявлены переменные для идентификации в облаке (с атрибутом `sensitive = true`), а также переменные для параметров будущей виртуальной машины.
 4. Создан файл **`yc-terraform.auto.tfvars`** для хранения реальных значений переменных.
 5. Создан файл **`.gitignore`**, чтобы исключить загрузку конфиденциальных данных, плагинов и файлов состояния в Git:
-   
+   ```
    .terraform/
    *.tfstate
    *.tfstate.*
    .terraform.lock.hcl
    *.tfvars
    terraform-sa/
+   ```
 6. Создание манифестов для развертывания виртуальных машин
 Для ВМ с дополнительным iSCSI-диском в main.tf добавлен манифест:
 
 Дополнительный диск iSCSI
-
+```
 resource "yandex_compute_disk" "iscsi_shared_disk" {
   name = "iscsi-shared-disk"
   type = var.vm_disk_type
   zone = var.yc_zone
   size = var.vm_disk_size
 }
-
+```
 Одна виртуальная машина с дополнительным iSCSI
-
+```
 resource "yandex_compute_instance" "iscsi_target" {
   name        = "iscsi-target"
   hostname    = "iscsi-target"
@@ -93,11 +94,11 @@ resource "yandex_compute_instance" "iscsi_target" {
     ssh-keys = "${var.vm_user}:${trimspace(file(var.ssh_public_key_path))}"
   }
 } 
-
+```
 Для создания 3-х ВМ которые будут выступать как распределенное зранилище GFS2 добавлен следующий код:
 
 Дополнительные диски для каждой из 3 виртуальных машин кластера GFS2
-
+```
 resource "yandex_compute_disk" "gfs2_node_disks" {
   count = var.gfs2_nodes_count
   name  = "gfs2-node-${count.index + 1}-extra-disk"
@@ -105,8 +106,10 @@ resource "yandex_compute_disk" "gfs2_node_disks" {
   zone  = var.yc_zone
   size  = var.vm_disk_size
 }
-
+```
 Три виртуальные машины для кластера GFS2
+
+```
 resource "yandex_compute_instance" "gfs2_nodes" {
   count       = var.gfs2_nodes_count
   name        = "gfs2-node-${count.index + 1}"
@@ -143,10 +146,11 @@ resource "yandex_compute_instance" "gfs2_nodes" {
     ssh-keys = "${var.vm_user}:${trimspace(file(var.ssh_public_key_path))}"
   }
 }
-
+```
 7. Вывод IP адресов виртуальных машин реализован в файле outputs.tf
 
 Для Таргета
+```
 output "iscsi_target_ips" {
   description = "Внешний и внутренний IP-адреса iSCSI-сервера"
   value = {
@@ -154,8 +158,9 @@ output "iscsi_target_ips" {
     internal = yandex_compute_instance.iscsi_target.network_interface.0.ip_address
   }
 }
-
+```
 Для кластера gfs2
+```
 output "gfs2_nodes_ips" {
   description = "Внешние и внутренние IP-адреса узлов кластера GFS2"
   value = {
@@ -166,13 +171,14 @@ output "gfs2_nodes_ips" {
     }
   }
 }
-
+```
 8. Проверка конфигурации teraform и пробное развертывание
 ![Успешная инициализация](Screenshots/image-10.png)
 ![terraform plan показывает будущие IP](Screenshots/image-11.png)
 
 ## 3. Создание Ansible роли для GFS2:
 1. Для автоматического создания файла inventory.ini в main.tf добавлены модули работы с ansimble:
+```
 ...
     local = {
       source  = "hashicorp/local"
@@ -196,16 +202,17 @@ resource "local_file" "ansible_inventory" {
     ansible_ssh_common_args='-o StrictHostKeyChecking=no'
   EOT
 }
+```
 2. В Файл ansible.cfg добавляем правила работы Ansible внутри директории ansible/
-
+```
 [defaults]
 inventory = inventory.ini
 host_key_checking = False
 retry_files_enabled = False
 interpreter_python = auto_silent
-
+```
 3. В файле all.yml заданы общие переменные для всех создаваемых ВМ.
-
+```
 iscsi_target_ip: "192.168.10.10"
 iscsi_iqn: "otus:gfs2.target1"
 iscsi_device: "/dev/disk/by-id/virtio-iscsi-data"
@@ -216,9 +223,9 @@ hacluster_password: "OtusPassword123!"
 vg_name: "vg_gfs2"
 lv_name: "lv_gfs2"
 mount_point: "/mnt/gfs2"
-
+```
 4. Создание роли для ВМ c iSCSI в файле ansible/roles/iscsi_target/tasks/main.yml, которая выполняет установку пакета tgt для обеспечения доступа к диску по iSCSI
-
+```
 - name: Установка пакета targetcli-fb для настройки iSCSI Target (LIO)
   apt:
     name: targetcli-fb
@@ -240,9 +247,10 @@ mount_point: "/mnt/gfs2"
     targetcli saveconfig
   args:n
     creates: /etc/rtslib-fb-target/saveconfig.json
-
+```
 5. Настройка роли для ВМ входящих в кластер GFS2в файле ansible/roles/gfs2_cluster/tasks/main.yml:
 Установка необходимых пакетов:
+```
 - name: Установка пакетов iSCSI, LVM2 и GFS2
   apt:
     name:
@@ -279,9 +287,10 @@ mount_point: "/mnt/gfs2"
   modprobe:
     name: gfs2
     state: present
-
+```
 
 Создание тома LVM на выделенном диске от iSCSI.
+```
 - name: Создание томов LVM на общем iSCSI-диске (с 1-го узла)
   shell: |
     pvcreate -y /dev/sda
@@ -293,9 +302,10 @@ mount_point: "/mnt/gfs2"
 - name: Обновление списка томов LVM на остальных узлах
   command: vgchange -ay {{ vg_name }}
   when: inventory_hostname != 'gfs2-node-1'
-
+```
 
 Инициализация и монтирование GFS2
+```
 - name: Форматирование тома в файловую систему GFS2 (3 журнала)
   command: mkfs.gfs2 -O -p lock_nolock -j 3 /dev/{{ vg_name }}/{{ lv_name }}
   when: inventory_hostname == 'gfs2-node-1'
@@ -314,14 +324,14 @@ mount_point: "/mnt/gfs2"
     fstype: gfs2
     opts: "_netdev,noatime"
     state: mounted
-
+```
 
 ## 4. Запуск и тестироваие.
 1. Развертывание ВМ при помощи terraform apply
 При первой попытке уперся в доступный лимит HDD в YC, после обращения в техподдержку, лимит был увеличен и 4 ВМ создались.
 ![Успешное создание ВМ и их IP](Screenshots/image-13.png)
 2. также был создан файл inventary.ini со следующим наполнением:
-
+```
 [iscsi]
 iscsi-target ansible_host=89.169.148.50 internal_ip=192.168.10.10
 
@@ -334,8 +344,8 @@ iscsi-target ansible_host=89.169.148.50 internal_ip=192.168.10.10
 ansible_user=ubuntu
 ansible_ssh_private_key_file=../terraform/terraform-sa/terraform_key
 ansible_ssh_common_args='-o StrictHostKeyChecking=no'
-
-3. для запуска плейбуков ansible будет исполшьзоваться ВМ iscsi-target. Для этого на нее нужно скопировать каталог ansible и приватный ключ
+```
+3. для запуска плейбуков ansible будет использоваться ВМ iscsi-target. Для этого на нее нужно скопировать каталог ansible и приватный ключ
  ![Загрузка файлов](Screenshots/image-14.png)
 4. установка ansible на iscsi-target командой sudo apt update && sudo apt install -y ansible
 ![Процесс установки](Screenshots/image-15.png)
