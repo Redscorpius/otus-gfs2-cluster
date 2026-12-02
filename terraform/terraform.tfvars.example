@@ -1,0 +1,17 @@
+# Доступ к облаку
+yc_service_account_key_file = "terraform-sa/terraform_key.json"
+yc_cloud_id                 = "<YOUR_CLOUD_ID>"
+yc_folder_id                = "<YOUR_FOLDER_ID>"
+yc_zone                     = "ru-central1-a"
+
+# Настройки ВМ и кластера
+vm_cores             = 2
+vm_memory            = 2
+vm_core_fraction     = 20
+vm_disk_size         = 10
+vm_image_family      = "ubuntu-2204-lts"
+gfs2_nodes_count     = 3
+
+# Пути к SSH-ключам
+ssh_public_key_path  = "terraform-sa/terraform_key.pub"
+ssh_private_key_path = "../terraform/terraform-sa/terraform_key"
